@@ -83,7 +83,7 @@ class DrugAgent:
         retrieved_records: list[dict[str, Any]] = []
         for search_results in search_results_by_term:
             for search_result in search_results:
-                record = _remove_empty_fields_from_drug_record(search_result.fields)
+                record = _remove_empty_fields_from_drug_record(search_result.record_fields)
                 # Drop identical rows across queries, preserving distinct forms/strengths.
                 if record not in retrieved_records:
                     retrieved_records.append(record)

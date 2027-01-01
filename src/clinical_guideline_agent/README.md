@@ -3,7 +3,7 @@
 This package uses the OpenAI Responses API and its hosted `file_search` tool to
 answer questions from clinical guideline files. OpenAI network calls go through
 `src.adapters.llm_provider.OpenAIClient` and
-`src.adapters.vector_store.openai_vector_store.OpenAIVectorStoreClient`.
+`src.adapters.openai_file_store.OpenAIFileStore`.
 It does not manage the Milvus
 drug database or Redis chat sessions. The existing `src/response_api_agent`
 package remains available while integrations are migrated.

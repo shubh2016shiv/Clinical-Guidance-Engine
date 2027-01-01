@@ -13,11 +13,11 @@ from openai import OpenAIError
 # OpenAIError is the base class for every error the OpenAI SDK can raise
 # (bad request, network failure, rate limit, etc.). Catching it here means
 # "any kind of OpenAI-side failure", without needing to list each one.
-from src.adapters.vector_store.exceptions import VectorDBProviderError
+from src.adapters.openai_file_store import FileStoreError
 
-# VectorDBProviderError covers every failure the vector-store adapters
-# report, including an unreadable guideline file or a rejected API key
-# while preparing the hosted store.
+# FileStoreError covers every failure the file store adapter reports,
+# including an unreadable guideline file or a rejected API key while
+# preparing the hosted store.
 from src.clinical_guideline_agent import ClinicalGuidelineAgent
 from src.logs import get_component_logger
 
@@ -40,12 +40,12 @@ async def prepare_guidelines_store(agent: ClinicalGuidelineAgent) -> str | None:
         # Step 1: ask the agent to do the actual work - checking for an
         # existing store, or creating and populating a new one.
         return await agent.prepare_guidelines_store()
-    except (ValueError, RuntimeError, OpenAIError, VectorDBProviderError) as exc:
+    except (ValueError, RuntimeError, OpenAIError, FileStoreError) as exc:
         # Step 2: catch several DIFFERENT kinds of expected failure at once
         # by listing them in a tuple - a bad guidelines folder (ValueError),
         # an internal processing problem (RuntimeError), an OpenAI-side
-        # failure (OpenAIError), or a vector-store adapter failure such as
-        # an unreadable guideline file (VectorDBProviderError). Any other,
+        # failure (OpenAIError), or a file store failure such as
+        # an unreadable guideline file (FileStoreError). Any other,
         # unexpected exception type is deliberately NOT caught here, so it
         # still surfaces as a real bug.
         logger.warning("Clinical guidelines are not ready", error=str(exc))

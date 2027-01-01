@@ -94,7 +94,7 @@ finally:
 | Field | Type | Meaning |
 | --- | --- | --- |
 | `redis_cache` | `RedisConnection \| None` | Live Redis connection, or `None` if Redis was unreachable |
-| `drug_provider` | `MilvusProvider \| None` | Connected Milvus client, or `None` if drug search isn't ready |
+| `drug_provider` | `MilvusSearchClient \| None` | Connected Milvus client, or `None` if drug search isn't ready |
 | `guideline_agent` | `ClinicalGuidelineAgent \| None` | Ready guideline agent, or `None` if the guidelines store couldn't be prepared |
 | `warnings` | `list[str]` | Human-readable reasons for anything that was skipped |
 
@@ -106,7 +106,7 @@ A `None` field means that feature is disabled for this run — always check befo
 | --- | --- | --- |
 | `check_settings()` | Raises `ValueError` immediately | App startup aborts — this is a config bug, not a transient outage |
 | `check_redis()` | Returns `False`, logs a warning | `redis_cache` is `None`; session caching disabled, everything else continues |
-| `check_milvus()` | Returns `False`, logs a warning, disconnects | `drug_provider` is `None`; drug search disabled |
+| `check_milvus()` | Returns `False`, logs a warning, closes the client | `drug_provider` is `None`; drug search disabled |
 | `prepare_guidelines_store()` | Returns `None`, logs a warning | `guideline_agent` is closed and set to `None`; guideline citations disabled |
 
 **Why settings validation is different:** a missing `OPENAI_API_KEY` or misconfigured `REDIS_HOST` means the deployment itself is broken — there's nothing to gracefully degrade to, so `check_settings()` raises instead of warning. Redis/Milvus/guidelines failures, by contrast, are treated as *this instance of this service* being temporarily unavailable, which the app can route around.

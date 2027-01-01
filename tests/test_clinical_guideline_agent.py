@@ -11,9 +11,9 @@ from openai.types.responses.response_error import ResponseError
 from openai.types.responses.response_failed_event import ResponseFailedEvent
 from openai.types.responses.response_incomplete_event import ResponseIncompleteEvent
 
-from src.adapters.vector_store.exceptions import VectorDBCollectionError
-from src.adapters.vector_store.openai_vector_store import (
-    OpenAIVectorStoreClient,
+from src.adapters.openai_file_store import (
+    FileStoreNotFoundError,
+    OpenAIFileStore,
     UploadedFileInfo,
 )
 from src.clinical_guideline_agent import ClinicalGuidelineAgent
@@ -63,7 +63,7 @@ class ClinicalGuidelineAgentTests(unittest.IsolatedAsyncioTestCase):
         provider.execute_responses_api = AsyncMock(side_effect=[response(), response("resp_2")])
         agent = ClinicalGuidelineAgent(
             responses_api_provider=provider,
-            openai_vector_store_client=MagicMock(),
+            file_store=MagicMock(),
             model_name="test-model",
             guidelines_store_id="vs_1",
         )
@@ -93,7 +93,7 @@ class ClinicalGuidelineAgentTests(unittest.IsolatedAsyncioTestCase):
         )
         agent = ClinicalGuidelineAgent(
             responses_api_provider=provider,
-            openai_vector_store_client=MagicMock(),
+            file_store=MagicMock(),
             model_name="test-model",
             guidelines_store_id="vs_1",
         )
@@ -115,7 +115,7 @@ class ClinicalGuidelineAgentTests(unittest.IsolatedAsyncioTestCase):
         )
         agent = ClinicalGuidelineAgent(
             responses_api_provider=provider,
-            openai_vector_store_client=MagicMock(),
+            file_store=MagicMock(),
             model_name="test-model",
             guidelines_store_id="vs_1",
         )
@@ -138,7 +138,7 @@ class ClinicalGuidelineAgentTests(unittest.IsolatedAsyncioTestCase):
         provider.execute_responses_api = AsyncMock(return_value=page(failed_event))
         agent = ClinicalGuidelineAgent(
             responses_api_provider=provider,
-            openai_vector_store_client=MagicMock(),
+            file_store=MagicMock(),
             model_name="test-model",
             guidelines_store_id="vs_1",
         )
@@ -160,7 +160,7 @@ class ClinicalGuidelineAgentTests(unittest.IsolatedAsyncioTestCase):
         provider.execute_responses_api = AsyncMock(return_value=page(incomplete_event))
         agent = ClinicalGuidelineAgent(
             responses_api_provider=provider,
-            openai_vector_store_client=MagicMock(),
+            file_store=MagicMock(),
             model_name="test-model",
             guidelines_store_id="vs_1",
         )
@@ -180,7 +180,7 @@ class ClinicalGuidelineAgentTests(unittest.IsolatedAsyncioTestCase):
         )
         agent = ClinicalGuidelineAgent(
             responses_api_provider=provider,
-            openai_vector_store_client=MagicMock(),
+            file_store=MagicMock(),
             model_name="test-model",
             guidelines_store_id="vs_1",
         )
@@ -198,7 +198,7 @@ class ClinicalGuidelineAgentTests(unittest.IsolatedAsyncioTestCase):
         )
         agent = ClinicalGuidelineAgent(
             responses_api_provider=provider,
-            openai_vector_store_client=MagicMock(),
+            file_store=MagicMock(),
             model_name="test-model",
             guidelines_store_id="vs_1",
         )
@@ -207,76 +207,68 @@ class ClinicalGuidelineAgentTests(unittest.IsolatedAsyncioTestCase):
             await agent.answer_guideline_question("Question")
 
     async def test_ready_vector_store_is_reused(self) -> None:
-        openai_vector_store_client = MagicMock()
-        openai_vector_store_client.list_vector_stores = AsyncMock(
+        file_store = MagicMock()
+        file_store.list_vector_stores = AsyncMock(
             return_value=[SimpleNamespace(name="clinical_guidelines", id="vs_1")]
         )
-        openai_vector_store_client.retrieve_vector_store = AsyncMock(
-            return_value=SimpleNamespace(status="completed")
-        )
-        openai_vector_store_client.list_vector_store_files = AsyncMock(
+        file_store.get_vector_store = AsyncMock(return_value=SimpleNamespace(status="completed"))
+        file_store.list_vector_store_files = AsyncMock(
             return_value=[SimpleNamespace(id="file_1", status="completed")]
         )
-        store = GuidelinesStore(openai_vector_store_client)
+        store = GuidelinesStore(file_store)
 
         self.assertEqual(await store.ensure_ready("unused-directory"), "vs_1")
-        openai_vector_store_client.create_vector_store.assert_not_called()
+        file_store.create_vector_store.assert_not_called()
 
     async def test_new_store_waits_for_file_indexing(self) -> None:
-        openai_vector_store_client = MagicMock()
-        openai_vector_store_client.list_vector_stores = AsyncMock(return_value=[])
-        openai_vector_store_client.create_vector_store = AsyncMock(
-            return_value=SimpleNamespace(id="vs_new")
-        )
-        openai_vector_store_client.retrieve_vector_store = AsyncMock(
-            return_value=SimpleNamespace(status="completed")
-        )
-        openai_vector_store_client.upload_files_and_wait = AsyncMock(
+        file_store = MagicMock()
+        file_store.list_vector_stores = AsyncMock(return_value=[])
+        file_store.create_vector_store = AsyncMock(return_value=SimpleNamespace(id="vs_new"))
+        file_store.get_vector_store = AsyncMock(return_value=SimpleNamespace(status="completed"))
+        file_store.upload_files_and_wait_for_indexing = AsyncMock(
             return_value=SimpleNamespace(file_counts=SimpleNamespace(failed=0, total=1))
         )
-        openai_vector_store_client.list_vector_store_files = AsyncMock(
+        file_store.list_vector_store_files = AsyncMock(
             return_value=[SimpleNamespace(id="file_1", status="completed")]
         )
-        store = GuidelinesStore(openai_vector_store_client)
+        store = GuidelinesStore(file_store)
 
         with TemporaryDirectory() as temporary_directory:
             Path(temporary_directory, "guideline.md").write_text("Guideline", encoding="utf-8")
             store_id = await store.ensure_ready(temporary_directory)
 
         self.assertEqual(store_id, "vs_new")
-        openai_vector_store_client.upload_files_and_wait.assert_awaited_once()
-        openai_vector_store_client.retrieve_vector_store.assert_awaited_once_with("vs_new")
+        file_store.upload_files_and_wait_for_indexing.assert_awaited_once()
+        file_store.get_vector_store.assert_awaited_once_with("vs_new")
 
     async def test_missing_guidelines_directory_does_not_create_store(self) -> None:
-        openai_vector_store_client = MagicMock()
-        openai_vector_store_client.list_vector_stores = AsyncMock(return_value=[])
-        store = GuidelinesStore(openai_vector_store_client)
+        file_store = MagicMock()
+        file_store.list_vector_stores = AsyncMock(return_value=[])
+        store = GuidelinesStore(file_store)
 
         with TemporaryDirectory() as temporary_directory:
             missing_directory = Path(temporary_directory, "missing")
             with self.assertRaisesRegex(ValueError, "Guideline directory does not exist"):
                 await store.ensure_ready(missing_directory)
 
-        openai_vector_store_client.create_vector_store.assert_not_called()
+        file_store.create_vector_store.assert_not_called()
 
     async def test_failed_guideline_file_is_not_treated_as_ready(self) -> None:
-        openai_vector_store_client = MagicMock()
-        openai_vector_store_client.retrieve_vector_store = AsyncMock(
-            return_value=SimpleNamespace(status="completed")
-        )
-        openai_vector_store_client.list_vector_store_files = AsyncMock(
+        file_store = MagicMock()
+        file_store.get_vector_store = AsyncMock(return_value=SimpleNamespace(status="completed"))
+        file_store.list_vector_store_files = AsyncMock(
             return_value=[SimpleNamespace(id="file_1", status="failed")]
         )
 
         with self.assertRaisesRegex(ValueError, "Guideline file file_1 is failed"):
-            await GuidelinesStore(openai_vector_store_client).check_ready("vs_1")
+            await GuidelinesStore(file_store).check_ready("vs_1")
 
-    async def test_openai_vector_store_client_uses_sdk(self) -> None:
+    async def test_openai_file_store_uses_sdk(self) -> None:
         openai_client = MagicMock()
         openai_client.vector_stores.list = AsyncMock(return_value=page(SimpleNamespace(id="vs_1")))
-        vector_store_client = OpenAIVectorStoreClient(openai_client=openai_client)
+        file_store = OpenAIFileStore(openai_client=openai_client)
 
-        vector_stores = await vector_store_client.list_vector_stores()
+        vector_stores = await file_store.list_vector_stores()
 
         self.assertEqual(vector_stores[0].id, "vs_1")
         openai_client.vector_stores.list.assert_awaited_once()
@@ -332,7 +324,7 @@ class GuidelinesStoreFreshStartTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_add_files_reports_failed_uploads(self) -> None:
         client = self.make_client()
-        client.upload_files_and_wait = AsyncMock(
+        client.upload_files_and_wait_for_indexing = AsyncMock(
             return_value=SimpleNamespace(file_counts=SimpleNamespace(failed=1, total=2))
         )
 
@@ -342,7 +334,7 @@ class GuidelinesStoreFreshStartTests(unittest.IsolatedAsyncioTestCase):
     async def test_agent_start_fresh_passes_its_previous_store_id(self) -> None:
         agent = ClinicalGuidelineAgent(
             responses_api_provider=MagicMock(),
-            openai_vector_store_client=MagicMock(),
+            file_store=MagicMock(),
             model_name="test-model",
             guidelines_store_id="vs_previous",
         )
@@ -354,12 +346,12 @@ class GuidelinesStoreFreshStartTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_agent_passes_display_names_down_to_the_upload(self) -> None:
         client = self.make_client()
-        client.upload_files_and_wait = AsyncMock(
+        client.upload_files_and_wait_for_indexing = AsyncMock(
             return_value=SimpleNamespace(file_counts=SimpleNamespace(failed=0, total=1))
         )
         agent = ClinicalGuidelineAgent(
             responses_api_provider=MagicMock(),
-            openai_vector_store_client=client,
+            file_store=client,
             model_name="test-model",
             guidelines_store_id="vs_1",
         )
@@ -367,14 +359,14 @@ class GuidelinesStoreFreshStartTests(unittest.IsolatedAsyncioTestCase):
 
         await agent.add_guideline_files([stored], display_names={stored: "hypertension.pdf"})
 
-        client.upload_files_and_wait.assert_awaited_once_with(
-            "vs_1", [stored], display_names={stored: "hypertension.pdf"}
+        client.upload_files_and_wait_for_indexing.assert_awaited_once_with(
+            "vs_1", [stored], citation_names_by_path={stored: "hypertension.pdf"}
         )
 
     async def test_agent_add_guideline_files_requires_a_store(self) -> None:
         agent = ClinicalGuidelineAgent(
             responses_api_provider=MagicMock(),
-            openai_vector_store_client=MagicMock(),
+            file_store=MagicMock(),
             model_name="test-model",
         )
 
@@ -391,13 +383,13 @@ class GuidelinesStoreFileListTests(unittest.IsolatedAsyncioTestCase):
                 SimpleNamespace(id="file_2", status="in_progress"),
             ]
         )
-        client.retrieve_file_info = AsyncMock(
+        client.get_uploaded_file_info = AsyncMock(
             side_effect=[
                 UploadedFileInfo(filename="ADHD NICE 2019.pdf", size_bytes=3_100_000),
                 UploadedFileInfo(filename="COPD GOLD.pdf", size_bytes=512),
             ]
         )
-        client.remove_file = AsyncMock(return_value=True)
+        client.remove_file_and_delete_upload = AsyncMock(return_value=True)
         return client
 
     async def test_list_files_pairs_each_file_with_its_uploaded_name(self) -> None:
@@ -413,9 +405,9 @@ class GuidelinesStoreFileListTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_a_file_whose_upload_was_just_deleted_is_left_out_of_the_list(self) -> None:
         client = self.make_client()
-        client.retrieve_file_info = AsyncMock(
+        client.get_uploaded_file_info = AsyncMock(
             side_effect=[
-                VectorDBCollectionError("No such File object"),
+                FileStoreNotFoundError("No such File object"),
                 UploadedFileInfo(filename="COPD GOLD.pdf", size_bytes=512),
             ]
         )
@@ -435,12 +427,12 @@ class GuidelinesStoreFileListTests(unittest.IsolatedAsyncioTestCase):
 
         await GuidelinesStore(client).remove_file("vs_1", "file_1")
 
-        client.remove_file.assert_awaited_once_with("vs_1", "file_1")
+        client.remove_file_and_delete_upload.assert_awaited_once_with("vs_1", "file_1")
 
     async def test_agent_lists_and_removes_files_in_its_own_store(self) -> None:
         client = self.make_client()
         agent = ClinicalGuidelineAgent(
-            openai_vector_store_client=client,
+            file_store=client,
             responses_api_provider=MagicMock(),
             guidelines_store_id="vs_agent",
         )
@@ -450,7 +442,7 @@ class GuidelinesStoreFileListTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(len(files), 2)
         client.list_vector_store_files.assert_awaited_once_with("vs_agent")
-        client.remove_file.assert_awaited_once_with("vs_agent", "file_2")
+        client.remove_file_and_delete_upload.assert_awaited_once_with("vs_agent", "file_2")
 
 
 class FileSearchToolTests(unittest.TestCase):
