@@ -2,6 +2,9 @@
 
 Stores chat sessions and their messages in Redis.
 
+In this repository the app connects to Redis at startup, but does not use `SessionStore` yet, so
+chats are not saved.
+
 ## Reuse in another project
 
 1. Copy the `redis_session_store` folder into your project.
@@ -22,7 +25,9 @@ from redis_session_store import RedisConfig, RedisConnection, SessionStore
 
 async def main() -> None:
     # 1. Connect.
-    connection = RedisConnection(RedisConfig(host="localhost", port=6379))
+    # 6381 is this package's default port. A standard Redis install uses 6379.
+    # Add password="..." if your Redis asks for one.
+    connection = RedisConnection(RedisConfig(host="localhost", port=6381))
     await connection.connect()
     store = SessionStore(connection)
     try:

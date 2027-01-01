@@ -108,7 +108,16 @@ completes.
 
 ## Errors
 
-All inherit from `LLMProviderError`, including failures while reading a stream.
+Errors from calling OpenAI inherit from `LLMProviderError`, including failures while reading a
+stream.
+
+`ask_model_for_structured_json` can also raise two errors that do **not** inherit from it, both
+meaning the call worked but the reply is unusable. Catch them as well:
+
+| Exception | Raised when |
+| --- | --- |
+| `RuntimeError` | The reply was cut off or is empty |
+| `pydantic.ValidationError` | The reply is not valid JSON or does not match your model |
 
 | Exception | Raised when |
 | --- | --- |

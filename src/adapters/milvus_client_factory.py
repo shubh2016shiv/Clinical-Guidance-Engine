@@ -1,7 +1,7 @@
-"""Create the Milvus search client from this application's app_settings.
+"""Create the Milvus search client from this application's settings.
 
 ``milvus_search`` and ``llm_provider`` are reusable and know nothing about this
-app. This file is the one place where the two are joined to the app's app_settings.
+app. This file is the one place where the two are joined to the app's settings.
 """
 
 from src.config import get_settings
@@ -9,7 +9,7 @@ from src.config import get_settings
 from .llm_provider import OpenAITextEmbeddingClient
 from .milvus_search import MilvusSearchClient, MilvusSearchSettings
 
-# The drug collection's keyword column, as created by the ingestion pipeline.
+# The drug collection's keyword field, as created by the ingestion pipeline.
 DRUG_NAME_KEYWORD_FIELD_NAME = "drug_name_sparse"
 
 
