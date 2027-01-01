@@ -23,7 +23,9 @@ search_client = MilvusSearchClient(search_settings, text_embedder)
 await search_client.connect()
 try:
     await search_client.check_collection()
-    search_results = await search_client.search_by_meaning("medicine for high blood sugar", max_results=5)
+    search_results = await search_client.search_by_meaning(
+        "medicine for high blood sugar", max_results=5
+    )
     search_results = await search_client.search_by_meaning_and_keyword("diabetes drug", "metformin")
 finally:
     await search_client.close()  # also closes the embedder
