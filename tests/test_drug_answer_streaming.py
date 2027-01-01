@@ -14,7 +14,9 @@ from src.prompts.drug_system_prompt import DRUG_STREAM_SYSTEM_PROMPT
 
 def create_agent(rows_by_query, stream):
     async def search(**kwargs):
-        return [SimpleNamespace(fields=row) for row in rows_by_query.get(kwargs["drug_name"], [])]
+        return [
+            SimpleNamespace(record_fields=row) for row in rows_by_query.get(kwargs["drug_name"], [])
+        ]
 
     searcher = SimpleNamespace(search_drug_records=AsyncMock(side_effect=search))
     classifier = SimpleNamespace(identify_drug_class=AsyncMock(return_value="SSRIs"))

@@ -21,9 +21,10 @@ from dataclasses import dataclass, field
 # @dataclass is a shortcut that writes the boring parts of a class (like
 # __init__) for us, just from the fields listed below. "field" lets us give
 # a field a safer default than writing "= []" directly (see the note below).
+from src.adapters.milvus_client_factory import create_milvus_search_client
+from src.adapters.milvus_search import MilvusSearchClient
 from src.adapters.redis_client_factory import create_redis_connection
 from src.adapters.redis_session_store import RedisConnection
-from src.adapters.vector_store.milvus_vector_store import MilvusProvider
 from src.clinical_guideline_agent import ClinicalGuidelineAgent
 from src.config import get_settings
 from src.logs import get_component_logger
@@ -41,7 +42,7 @@ from .prepare_guidelines_store import prepare_guidelines_store
 class BootstrapResult:
     redis_cache: RedisConnection | None = None
     # redis_cache: the live Redis connection, or None if Redis was unavailable.
-    drug_provider: MilvusProvider | None = None
+    drug_provider: MilvusSearchClient | None = None
     # drug_provider: the connected Milvus client, or None if drug search
     # could not be started.
     guideline_agent: ClinicalGuidelineAgent | None = None
@@ -61,7 +62,7 @@ class BootstrapResult:
         if self.redis_cache is not None:
             await self.redis_cache.close()
         if self.drug_provider is not None:
-            await self.drug_provider.disconnect()
+            await self.drug_provider.close()
         if self.guideline_agent is not None:
             await self.guideline_agent.close()
 
@@ -108,7 +109,7 @@ async def bootstrap_services(
     # Step 3: drug search (Milvus) is only attempted if that feature flag
     # is on, since some deployments may not need it at all.
     if use_drug_database:
-        drug_provider = MilvusProvider()
+        drug_provider = create_milvus_search_client()
         if await check_milvus(drug_provider):
             result.drug_provider = drug_provider
         else:

@@ -1,11 +1,11 @@
 import json
 import unittest
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock
 
 from pymilvus import FunctionType
 
-from src.adapters.vector_store.exceptions import VectorDBCollectionError
+from src.adapters.milvus_search import MilvusSearchCollectionError
 from src.drugs_agent import (
     DrugAgent,
     DrugClassifier,
@@ -29,10 +29,11 @@ def schema(*, bm25=True):
 def provider(count=1, *, bm25=True):
     mock = MagicMock()
     mock.collection_name = "pharmaceutical_drugs"
+    mock.settings.keyword_field_name = "drug_name_sparse"
     mock.connect = AsyncMock()
     mock.check_collection = AsyncMock()
-    mock.count_entities = AsyncMock(return_value=count)
-    mock.describe_collection = AsyncMock(return_value=schema(bm25=bm25))
+    mock.count_records = AsyncMock(return_value=count)
+    mock.load_and_describe_collection = AsyncMock(return_value=schema(bm25=bm25))
     return mock
 
 
@@ -41,25 +42,25 @@ class VerifyDrugCollectionReadyForSearchTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await verify_drug_collection_ready_for_search(provider(6279)), 6279)
 
     async def test_an_empty_collection_raises_and_names_the_ingestion_script(self) -> None:
-        with self.assertRaisesRegex(VectorDBCollectionError, "empty.*drug_ingestion_pipeline"):
+        with self.assertRaisesRegex(MilvusSearchCollectionError, "empty.*drug_ingestion_pipeline"):
             await verify_drug_collection_ready_for_search(provider(0))
 
     async def test_a_failed_collection_check_stops_before_counting(self) -> None:
         mock = provider(10)
-        mock.check_collection.side_effect = VectorDBCollectionError("dimension mismatch")
+        mock.check_collection.side_effect = MilvusSearchCollectionError("dimension mismatch")
 
-        with self.assertRaises(VectorDBCollectionError):
+        with self.assertRaises(MilvusSearchCollectionError):
             await verify_drug_collection_ready_for_search(mock)
 
-        mock.count_entities.assert_not_awaited()
+        mock.count_records.assert_not_awaited()
 
     async def test_a_collection_built_before_hybrid_search_asks_for_re_ingestion(self) -> None:
         mock = provider(6279, bm25=False)
 
-        with self.assertRaisesRegex(VectorDBCollectionError, "no BM25 field.*Re-run"):
+        with self.assertRaisesRegex(MilvusSearchCollectionError, "no BM25 field.*Re-run"):
             await verify_drug_collection_ready_for_search(mock)
 
-        mock.count_entities.assert_not_awaited()
+        mock.count_records.assert_not_awaited()
 
 
 class QueryTextTests(unittest.TestCase):
@@ -82,75 +83,43 @@ class QueryTextTests(unittest.TestCase):
             build_drug_embedding_query_text(None, None)
 
 
-def hit(drug_id, distance, name):
-    return {
-        "id": drug_id,
-        "distance": distance,
-        "entity": {"drug_name": name, "drug_class": "antidiabetic"},
-    }
-
-
-def searcher(raw_results=None):
+def searcher():
     mock = MagicMock()
-    mock.collection_name = "pharmaceutical_drugs"
-    mock.config.search.top_k = 10
-    mock.config.search.search_params = {"ef": 64}
-    mock.config.search.output_fields = OUTPUT_FIELDS
-    mock.embeddings.create_text_embedding = AsyncMock(return_value=[0.1, 0.2])
-    mock.search_by_text = AsyncMock(return_value=["dense only"])
-    client = MagicMock()
-    client.hybrid_search.return_value = [raw_results or []]
-    mock.get_client = AsyncMock(return_value=client)
-    return DrugSearcher(mock, rrf_rank_constant=42), mock, client
+    mock.search_by_meaning = AsyncMock(return_value=["meaning only"])
+    mock.search_by_meaning_and_keyword = AsyncMock(return_value=["combined"])
+    return DrugSearcher(mock, rrf_rank_constant=42), mock
 
 
 class DrugSearcherTests(unittest.IsolatedAsyncioTestCase):
-    async def test_a_name_runs_one_hybrid_search_of_a_dense_and_a_bm25_request(self) -> None:
-        drug_searcher, mock, collection = searcher([hit(7, 0.0328, "Metformin")])
+    async def test_a_name_is_searched_by_meaning_and_keyword(self) -> None:
+        drug_searcher, mock = searcher()
 
-        with patch("src.drugs_agent.milvus_drug_search.RRFRanker") as ranker:
-            results = await drug_searcher.search_drug_records(
-                drug_name=" metformin ", drug_class="antidiabetic"
-            )
-
-        mock.embeddings.create_text_embedding.assert_awaited_once_with(
-            "Drug: metformin | Class: antidiabetic"
+        results = await drug_searcher.search_drug_records(
+            drug_name=" metformin ", drug_class="antidiabetic"
         )
-        ranker.assert_called_once_with(42)
-        _, kwargs = collection.hybrid_search.call_args
-        requests, rerank = kwargs["reqs"], kwargs["ranker"]
-        dense, sparse = requests
-        self.assertEqual((dense.anns_field, dense.data), ("embedding", [[0.1, 0.2]]))
-        self.assertEqual((sparse.anns_field, sparse.data), ("drug_name_sparse", ["metformin"]))
-        self.assertEqual(sparse.param, {"metric_type": "BM25"})
-        self.assertIs(rerank, ranker.return_value)
-        self.assertEqual(kwargs["limit"], 10)
-        self.assertEqual(kwargs["output_fields"], OUTPUT_FIELDS)
-        self.assertEqual(results[0].id, 7)
-        self.assertEqual(results[0].fields["drug_name"], "Metformin")
 
-    async def test_each_ranking_fetches_more_candidates_than_the_requested_limit(self) -> None:
-        drug_searcher, _, collection = searcher()
+        self.assertEqual(results, ["combined"])
+        mock.search_by_meaning_and_keyword.assert_awaited_once_with(
+            "Drug: metformin | Class: antidiabetic",
+            "metformin",
+            max_results=None,
+            rrf_rank_constant=42,
+        )
+        mock.search_by_meaning.assert_not_awaited()
 
-        await drug_searcher.search_drug_records(drug_name="metformin", max_drug_results=20)
-
-        dense, sparse = collection.hybrid_search.call_args.kwargs["reqs"]
-        self.assertEqual((dense.limit, sparse.limit), (60, 60))
-        self.assertEqual(collection.hybrid_search.call_args.kwargs["limit"], 20)
-
-    async def test_a_class_alone_is_a_plain_vector_search(self) -> None:
-        drug_searcher, mock, collection = searcher()
+    async def test_a_class_alone_is_searched_by_meaning(self) -> None:
+        drug_searcher, mock = searcher()
 
         results = await drug_searcher.search_drug_records(
             drug_class="antidiabetic", max_drug_results=5
         )
 
-        self.assertEqual(results, ["dense only"])
-        mock.search_by_text.assert_awaited_once_with("Class: antidiabetic", limit=5)
-        collection.hybrid_search.assert_not_called()
+        self.assertEqual(results, ["meaning only"])
+        mock.search_by_meaning.assert_awaited_once_with("Class: antidiabetic", max_results=5)
+        mock.search_by_meaning_and_keyword.assert_not_awaited()
 
     async def test_nothing_to_search_for_is_rejected(self) -> None:
-        drug_searcher, _, _ = searcher()
+        drug_searcher, _ = searcher()
 
         with self.assertRaises(ValueError):
             await drug_searcher.search_drug_records()
@@ -209,7 +178,9 @@ class DrugAgentRowCapTests(unittest.IsolatedAsyncioTestCase):
         async def one_chunk():
             yield "ok"
 
-        records = [SimpleNamespace(fields={"drug_name": f"drug {n}"}) for n in range(row_count)]
+        records = [
+            SimpleNamespace(record_fields={"drug_name": f"drug {n}"}) for n in range(row_count)
+        ]
         chat_provider = MagicMock()
         chat_provider.execute_chat_completion = AsyncMock(return_value=one_chunk())
         drug_searcher = MagicMock()

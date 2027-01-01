@@ -8,9 +8,8 @@ Big-picture flow:
    service is not ready - usually, turn that one feature off and keep going.
 """
 
+from src.adapters.milvus_search import MilvusSearchClient, MilvusSearchError
 from src.adapters.redis_session_store import RedisConnection, RedisStoreError
-from src.adapters.vector_store.exceptions import VectorDBProviderError
-from src.adapters.vector_store.milvus_vector_store import MilvusProvider
 from src.drugs_agent import verify_drug_collection_ready_for_search
 from src.logs import get_component_logger
 
@@ -46,18 +45,18 @@ async def check_redis(redis_connection: RedisConnection) -> bool:
 # check_milvus: confirms the vector database is reachable AND already has
 # drug data loaded into it. Needed because an empty or unreachable Milvus
 # would otherwise let drug search run and quietly return nothing useful.
-async def check_milvus(provider: MilvusProvider) -> bool:
+async def check_milvus(provider: MilvusSearchClient) -> bool:
     """Connect to Milvus and confirm the drug collection holds data."""
     try:
         # Step 1: this helper both connects AND checks that the drug
         # collection actually has rows in it, returning that row count.
         count = await verify_drug_collection_ready_for_search(provider)
-    except VectorDBProviderError as exc:
+    except MilvusSearchError as exc:
         # Step 2: if Milvus is down or the collection is missing/empty,
         # clean up the connection we may have opened, log a clear warning,
         # and report "not ready" rather than crashing startup.
         logger.warning("Milvus is not ready", error=str(exc))
-        await provider.disconnect()
+        await provider.close()
         return False
     # Step 3: log the row count on success - useful for confirming
     # ingestion actually populated the collection as expected.

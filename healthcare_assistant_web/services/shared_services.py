@@ -1,8 +1,8 @@
 """Connections that every browser tab shares, set up once when the server starts.
 
 Opening a connection to the drug catalog and creating the guidelines store are
-slow, and a second copy per tab would waste them (and a second Milvus provider
-would disconnect the first). So they are made once here and handed to every tab.
+slow, and a second copy per tab would waste them. So they are made once here and
+handed to every tab.
 """
 
 import asyncio
@@ -10,8 +10,9 @@ from dataclasses import dataclass
 from typing import Literal
 
 from src.adapters.llm_provider import OpenAIClient
+from src.adapters.milvus_client_factory import create_milvus_search_client
+from src.adapters.milvus_search import MilvusSearchClient
 from src.adapters.openai_client_factory import create_openai_client
-from src.adapters.vector_store.milvus_vector_store import MilvusProvider
 from src.clinical_guideline_agent import ClinicalGuidelineAgent
 from src.drugs_agent import DrugAgent, DrugSearcher, verify_drug_collection_ready_for_search
 from src.logs import get_component_logger
@@ -25,7 +26,7 @@ ConnectionStatus = Literal["connecting", "ready", "failed"]
 class SharedServices:
     """What every tab needs: the drug agent, a chat model, and the guidelines store to use."""
 
-    milvus_provider: MilvusProvider
+    milvus_client: MilvusSearchClient
     chat_completions_provider: OpenAIClient
     drug_agent: DrugAgent
     guidelines_store_id: str
@@ -70,18 +71,18 @@ class SharedServicesManager:
         if self._services is None:
             return
         await self._services.chat_completions_provider.close()
-        await self._services.milvus_provider.disconnect()
+        await self._services.milvus_client.close()
         self._services = None
 
     @staticmethod
     async def _connect() -> SharedServices:
         # Step 1: the drug catalog, checked so a missing collection fails here
         # with a clear message rather than on someone's first question.
-        milvus_provider = MilvusProvider()
+        milvus_client = create_milvus_search_client()
         try:
-            await verify_drug_collection_ready_for_search(milvus_provider)
+            await verify_drug_collection_ready_for_search(milvus_client)
         except Exception:
-            await milvus_provider.disconnect()
+            await milvus_client.close()
             raise
 
         # Step 2: a chat model for the drug agent and the orchestrator.
@@ -94,14 +95,14 @@ class SharedServicesManager:
             guidelines_store_id = await setup_agent.start_fresh_guidelines_store()
         except Exception:
             await chat_completions_provider.close()
-            await milvus_provider.disconnect()
+            await milvus_client.close()
             raise
         finally:
             await setup_agent.close()
 
         return SharedServices(
-            milvus_provider=milvus_provider,
+            milvus_client=milvus_client,
             chat_completions_provider=chat_completions_provider,
-            drug_agent=DrugAgent(DrugSearcher(milvus_provider), chat_completions_provider),
+            drug_agent=DrugAgent(DrugSearcher(milvus_client), chat_completions_provider),
             guidelines_store_id=guidelines_store_id,
         )
