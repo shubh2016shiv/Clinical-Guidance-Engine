@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import Any
 
 from src.adapters.openai_client_factory import create_openai_client
-from src.adapters.vector_store.openai_vector_store import OpenAIVectorStoreClient
+from src.adapters.openai_file_store_factory import create_openai_file_store
 from src.config import PROJECT_ROOT, get_settings
 from src.prompts.clinical_guideline_system_prompt import CLINICAL_GUIDELINE_SYSTEM_PROMPT
 
@@ -24,34 +24,30 @@ class ClinicalGuidelineAgent:
         self,
         *,
         responses_api_provider: Any | None = None,
-        openai_vector_store_client: Any | None = None,
+        file_store: Any | None = None,
         model_name: str | None = None,
         guideline_instructions: str = CLINICAL_GUIDELINE_SYSTEM_PROMPT,
         guidelines_store_id: str | None = None,
     ) -> None:
         application_settings = get_settings()
         if (
-            responses_api_provider is None or openai_vector_store_client is None
+            responses_api_provider is None or file_store is None
         ) and not application_settings.openai_api_key:
             raise ValueError("OPENAI_API_KEY is required")
         self._owns_responses_api_provider = responses_api_provider is None
-        self._owns_openai_vector_store_client = openai_vector_store_client is None
+        self._owns_file_store = file_store is None
         self.responses_api_provider = (
             responses_api_provider
             if responses_api_provider is not None
             else create_openai_client(model_name)
         )
-        self.openai_vector_store_client = (
-            openai_vector_store_client
-            if openai_vector_store_client is not None
-            else OpenAIVectorStoreClient()
-        )
+        self.file_store = file_store if file_store is not None else create_openai_file_store()
         self.responses_api = ClinicalGuidelineResponsesApi(
             self.responses_api_provider,
             model=model_name or application_settings.openai_model_name,
             instructions=guideline_instructions,
         )
-        self.guidelines_store = GuidelinesStore(self.openai_vector_store_client)
+        self.guidelines_store = GuidelinesStore(self.file_store)
         self.guidelines_store_id = guidelines_store_id
         self.responses_api_conversation_state = ResponsesApiConversationState()
 
@@ -160,8 +156,8 @@ class ClinicalGuidelineAgent:
         """Close clients created by this agent without deleting the store."""
         if self._owns_responses_api_provider:
             await self.responses_api_provider.close()
-        if self._owns_openai_vector_store_client:
-            await self.openai_vector_store_client.close()
+        if self._owns_file_store:
+            await self.file_store.close()
 
     def _require_guidelines_store_id(self) -> str:
         if not self.guidelines_store_id:
