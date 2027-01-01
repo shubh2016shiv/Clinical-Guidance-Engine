@@ -7,7 +7,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 from pydantic import ValidationError
 
-from src.adapters.llm_provider.structured_model_response import ask_model_for_structured_json
+from src.adapters.llm_provider.structured_output import ask_model_for_structured_json
 from src.clinical_guideline_agent.schema import (
     FileCitation,
     GuidelineAnswer,

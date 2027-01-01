@@ -33,7 +33,7 @@ from pymilvus import DataType, MilvusClient
 # SDK used elsewhere in this project, MilvusClient is SYNCHRONOUS (it
 # blocks the calling thread until it gets a reply) - this file wraps it so
 # the rest of the app can still treat it like an async operation.
-from src.adapters.llm_provider.openai import OpenAITextEmbeddingClient
+from src.adapters.llm_provider import OpenAITextEmbeddingClient
 from src.adapters.vector_store.base import (
     SearchResult,
     VectorDBCollectionConfig,
@@ -118,7 +118,9 @@ class MilvusProvider(VectorDBProvider):
         if embeddings is None:
             # Step 2a: no embedding client was given - build one sized to
             # match this collection's expected dimension.
-            embeddings = OpenAITextEmbeddingClient(settings.openai_embedding_model, dimension)
+            embeddings = OpenAITextEmbeddingClient(
+                settings.openai_embedding_model, dimension, api_key=settings.openai_api_key
+            )
         elif embeddings.dimensions != dimension:
             # Step 2b: an embedding client WAS given, but if its vector
             # size does not match the collection's, every search using it

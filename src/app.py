@@ -5,7 +5,7 @@ import asyncio
 import sys
 from collections.abc import AsyncIterator
 
-from src.adapters.llm_provider import APIType, OpenAIProvider
+from src.adapters.openai_client_factory import create_openai_client
 from src.bootstrap import bootstrap_services
 from src.clinical_guideline_agent.schema import FileCitation
 from src.drugs_agent import DrugAgent, DrugSearcher
@@ -27,7 +27,7 @@ async def answer_from_guidelines(question: str) -> str:
 async def stream_orchestrated_answer(question: str) -> AsyncIterator[OrchestratorUpdate]:
     """Let the orchestrator choose guidelines alone or guidelines plus drug data."""
     startup = await bootstrap_services()
-    chat_completions_provider = OpenAIProvider(api_type=APIType.CHAT_COMPLETION)
+    chat_completions_provider = create_openai_client()
     try:
         if startup.guideline_agent is None or startup.drug_provider is None:
             raise RuntimeError(
