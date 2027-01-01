@@ -6,7 +6,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 from pymilvus import FunctionType
 
-from src.adapters.redis.exceptions import CacheConnectionError
+from src.adapters.redis_session_store import RedisStoreConnectionError
 from src.adapters.vector_store.exceptions import VectorDBDimensionMismatchError
 from src.bootstrap import bootstrap_services
 from src.bootstrap.check_redis_and_milvus import check_milvus, check_redis
@@ -63,7 +63,7 @@ class StartupChecksTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_redis_is_not_ready_when_the_connection_fails(self) -> None:
         provider = MagicMock()
-        provider.connect = AsyncMock(side_effect=CacheConnectionError("refused"))
+        provider.connect = AsyncMock(side_effect=RedisStoreConnectionError("refused"))
 
         self.assertFalse(await check_redis(provider))
 
@@ -75,8 +75,7 @@ class BootstrapServicesTests(unittest.IsolatedAsyncioTestCase):
         with (
             patch("src.bootstrap.get_settings"),
             patch("src.bootstrap.check_settings"),
-            patch("src.bootstrap.RedisCacheConfig"),
-            patch("src.bootstrap.RedisProvider"),
+            patch("src.bootstrap.create_redis_connection"),
             patch("src.bootstrap.MilvusProvider"),
             patch("src.bootstrap.ClinicalGuidelineAgent", return_value=guideline_agent),
             patch("src.bootstrap.check_redis", AsyncMock(return_value=redis_ok)),

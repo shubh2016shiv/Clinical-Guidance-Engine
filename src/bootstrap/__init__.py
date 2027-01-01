@@ -21,7 +21,8 @@ from dataclasses import dataclass, field
 # @dataclass is a shortcut that writes the boring parts of a class (like
 # __init__) for us, just from the fields listed below. "field" lets us give
 # a field a safer default than writing "= []" directly (see the note below).
-from src.adapters.redis import RedisCacheConfig, RedisProvider
+from src.adapters.redis_client_factory import create_redis_connection
+from src.adapters.redis_session_store import RedisConnection
 from src.adapters.vector_store.milvus_vector_store import MilvusProvider
 from src.clinical_guideline_agent import ClinicalGuidelineAgent
 from src.config import get_settings
@@ -38,8 +39,8 @@ from .prepare_guidelines_store import prepare_guidelines_store
 # needing to know HOW each service was started or why one might be missing.
 @dataclass
 class BootstrapResult:
-    redis_cache: RedisProvider | None = None
-    # redis_cache: the connected Redis provider, or None if Redis was unavailable.
+    redis_cache: RedisConnection | None = None
+    # redis_cache: the live Redis connection, or None if Redis was unavailable.
     drug_provider: MilvusProvider | None = None
     # drug_provider: the connected Milvus client, or None if drug search
     # could not be started.
@@ -58,7 +59,7 @@ class BootstrapResult:
         # below only closes a service if it was actually set up, since any
         # of them may be None.
         if self.redis_cache is not None:
-            await self.redis_cache.disconnect()
+            await self.redis_cache.close()
         if self.drug_provider is not None:
             await self.drug_provider.disconnect()
         if self.guideline_agent is not None:
@@ -98,7 +99,7 @@ async def bootstrap_services(
 
     # Step 2: Redis is always attempted (it backs session caching), but a
     # failure here does not stop the app - it just disables caching.
-    redis_cache = RedisProvider(RedisCacheConfig.from_settings(settings))
+    redis_cache = create_redis_connection()
     if await check_redis(redis_cache):
         result.redis_cache = redis_cache
     else:

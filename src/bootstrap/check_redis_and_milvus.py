@@ -8,8 +8,7 @@ Big-picture flow:
    service is not ready - usually, turn that one feature off and keep going.
 """
 
-from src.adapters.redis import RedisProvider
-from src.adapters.redis.exceptions import CacheProviderError
+from src.adapters.redis_session_store import RedisConnection, RedisStoreError
 from src.adapters.vector_store.exceptions import VectorDBProviderError
 from src.adapters.vector_store.milvus_vector_store import MilvusProvider
 from src.drugs_agent import verify_drug_collection_ready_for_search
@@ -25,7 +24,7 @@ logger = get_component_logger("LocalServices")
 # relies on it. Needed because Redis is optional at startup - if it is
 # down, the app should still be able to answer questions, just without
 # cached chat history.
-async def check_redis(redis_provider: RedisProvider) -> bool:
+async def check_redis(redis_connection: RedisConnection) -> bool:
     """Connect to Redis and verify its PING response."""
     # "async def" means this function does network I/O and must be awaited;
     # it can pause here while waiting for Redis to respond.
@@ -33,8 +32,8 @@ async def check_redis(redis_provider: RedisProvider) -> bool:
         # Step 1: try to open the connection (this also sends a PING under
         # the hood to make sure Redis is actually responding, not just that
         # the network path exists).
-        await redis_provider.connect()
-    except CacheProviderError as exc:
+        await redis_connection.connect()
+    except RedisStoreError as exc:
         # Step 2: if Redis refuses the connection or the PING fails, this is
         # a KNOWN, expected kind of failure (not a bug) - log it clearly and
         # tell the caller "this service is not ready" instead of raising.

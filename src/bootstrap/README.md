@@ -22,7 +22,7 @@ bootstrap_services()
         │                             (no network calls — pure validation)
         │
         ├─ check_redis()              Step 2: always attempted
-        │    └─ RedisProvider.connect()
+        │    └─ RedisConnection.connect()
         │
         ├─ check_milvus()             Step 3: only if use_drug_database=True
         │    └─ verify_drug_collection_ready_for_search()
@@ -93,7 +93,7 @@ finally:
 
 | Field | Type | Meaning |
 | --- | --- | --- |
-| `redis_cache` | `RedisProvider \| None` | Connected Redis provider, or `None` if Redis was unreachable |
+| `redis_cache` | `RedisConnection \| None` | Live Redis connection, or `None` if Redis was unreachable |
 | `drug_provider` | `MilvusProvider \| None` | Connected Milvus client, or `None` if drug search isn't ready |
 | `guideline_agent` | `ClinicalGuidelineAgent \| None` | Ready guideline agent, or `None` if the guidelines store couldn't be prepared |
 | `warnings` | `list[str]` | Human-readable reasons for anything that was skipped |
