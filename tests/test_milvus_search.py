@@ -139,7 +139,10 @@ class SearchTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((results[0].record_id, results[0].relevance_score), (7, 0.9))
         self.assertEqual(results[0].record_fields, {"drug_name": "metformin"})
         self.assertEqual(milvus.search.call_args.kwargs["limit"], 2)
-        self.assertEqual(milvus.search.call_args.kwargs["search_params"], {"ef": 64})
+        self.assertEqual(
+            milvus.search.call_args.kwargs["search_params"],
+            {"metric_type": "IP", "params": {"ef": 64}},
+        )
 
     async def test_unknown_output_fields_are_dropped(self) -> None:
         milvus = make_milvus()
@@ -155,7 +158,28 @@ class SearchTests(unittest.IsolatedAsyncioTestCase):
 
         await make_client(milvus).search_by_meaning("diabetes", max_results=100)
 
-        self.assertEqual(milvus.search.call_args.kwargs["search_params"], {"ef": 100})
+        self.assertEqual(milvus.search.call_args.kwargs["search_params"]["params"], {"ef": 100})
+
+    async def test_the_configured_metric_reaches_both_kinds_of_search(self) -> None:
+        """A plain search used to send the index setting alone, ignoring the metric."""
+        milvus = make_milvus()
+        client = make_client(milvus, vector_similarity_metric="L2")
+
+        await client.search_by_meaning("diabetes")
+        await client.search_by_meaning_and_keyword("diabetes", "metformin")
+
+        self.assertEqual(milvus.search.call_args.kwargs["search_params"]["metric_type"], "L2")
+        meaning_request, _ = milvus.hybrid_search.call_args.kwargs["reqs"]
+        self.assertEqual(meaning_request.param["metric_type"], "L2")
+
+    async def test_an_ivf_index_is_told_nprobe_and_is_not_raised_to_the_limit(self) -> None:
+        """Only HNSW refuses a search when its setting is below the result count."""
+        milvus = make_milvus()
+        client = make_client(milvus, index_search_param_name="nprobe", index_search_depth=16)
+
+        await client.search_by_meaning("diabetes", max_results=100)
+
+        self.assertEqual(milvus.search.call_args.kwargs["search_params"]["params"], {"nprobe": 16})
 
     async def test_milvus_and_embedding_failures_are_query_errors(self) -> None:
         milvus = make_milvus()

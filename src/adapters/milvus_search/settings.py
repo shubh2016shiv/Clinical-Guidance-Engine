@@ -30,7 +30,11 @@ class MilvusSearchSettings:
 
     # How many results to return when a search does not say.
     default_max_results: int = 10
-    # How hard the index looks (Milvus calls this "ef"). Higher is better but slower.
+    # How hard the index looks for matches. Higher finds better matches but is slower.
+    # Each index type has its own name for this setting: an HNSW index calls it "ef",
+    # the IVF family calls it "nprobe", and FLAT and AUTOINDEX ignore it. Set the name
+    # to match the index the collection was built with.
+    index_search_param_name: str = "ef"
     index_search_depth: int = 64
     # Fields to return with each result.
     returned_field_names: list[str] = field(default_factory=list)

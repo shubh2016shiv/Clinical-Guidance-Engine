@@ -211,7 +211,7 @@ class MilvusSearchClient:
                 collection_name=self.collection_name,
                 data=[query_vector],  # Milvus accepts several queries at once; we send one
                 anns_field=self.settings.vector_field_name,
-                search_params=self._build_index_search_params(max_results),
+                search_params=self._build_search_params(max_results),
                 limit=max_results,
                 output_fields=returned_field_names,
             )
@@ -250,10 +250,7 @@ class MilvusSearchClient:
         meaning_search_request = AnnSearchRequest(
             data=[query_vector],
             anns_field=self.settings.vector_field_name,
-            param={
-                "metric_type": self.settings.vector_similarity_metric,
-                "params": self._build_index_search_params(candidate_count),
-            },
+            param=self._build_search_params(candidate_count),
             limit=candidate_count,
         )
         keyword_search_request = AnnSearchRequest(
@@ -293,9 +290,18 @@ class MilvusSearchClient:
             )
         return query_vector
 
-    def _build_index_search_params(self, result_count: int) -> dict[str, int]:
-        # Milvus rejects a search when ef is smaller than the number of results.
-        return {"ef": max(self.settings.index_search_depth, result_count)}
+    def _build_search_params(self, result_count: int) -> dict[str, Any]:
+        """How Milvus should compare vectors, and how hard the index should look."""
+        settings = self.settings
+        search_depth = settings.index_search_depth
+        if settings.index_search_param_name == "ef":
+            # An HNSW index refuses a search when ef is below the number of
+            # results asked for, so raise it to match.
+            search_depth = max(search_depth, result_count)
+        return {
+            "metric_type": settings.vector_similarity_metric,
+            "params": {settings.index_search_param_name: search_depth},
+        }
 
     async def _find_returned_field_names(self) -> list[str]:
         """The configured fields that exist. A typo is reported, not fatal."""

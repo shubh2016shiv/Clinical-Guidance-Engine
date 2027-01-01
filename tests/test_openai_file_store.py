@@ -232,6 +232,42 @@ class OpenAIFileStoreTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertFalse(await client.delete_vector_store("vs_1"))
 
+    async def test_a_failed_upload_deletes_the_files_that_did_upload(self) -> None:
+        """Otherwise the successful uploads stay in the account with nobody holding their IDs."""
+        client = self.make_client()
+        client.openai_client.files.create = AsyncMock(
+            side_effect=[MagicMock(id="file_1"), make_sdk_error(openai.RateLimitError)]
+        )
+        client.openai_client.files.delete = AsyncMock()
+        client.openai_client.vector_stores.file_batches.create = AsyncMock()
+
+        with TemporaryDirectory() as directory:
+            file_paths = [Path(directory, "a.pdf"), Path(directory, "b.pdf")]
+            for file_path in file_paths:
+                file_path.write_text("guideline", encoding="utf-8")
+
+            with self.assertRaises(FileStoreRateLimitError):
+                await client.upload_files_and_wait_for_indexing("vs_1", file_paths)
+
+        client.openai_client.files.delete.assert_awaited_once_with("file_1")
+        # Nothing was added to the store, so there is no half-filled batch to clean up.
+        client.openai_client.vector_stores.file_batches.create.assert_not_awaited()
+
+    async def test_a_failed_cleanup_does_not_hide_the_upload_failure(self) -> None:
+        client = self.make_client()
+        client.openai_client.files.create = AsyncMock(
+            side_effect=[MagicMock(id="file_1"), make_sdk_error(openai.RateLimitError)]
+        )
+        client.openai_client.files.delete = AsyncMock(side_effect=RuntimeError("delete failed"))
+
+        with TemporaryDirectory() as directory:
+            file_paths = [Path(directory, "a.pdf"), Path(directory, "b.pdf")]
+            for file_path in file_paths:
+                file_path.write_text("guideline", encoding="utf-8")
+
+            with self.assertRaises(FileStoreRateLimitError):
+                await client.upload_files_and_wait_for_indexing("vs_1", file_paths)
+
     async def test_indexing_that_never_finishes_times_out(self) -> None:
         client = OpenAIFileStore(openai_client=MagicMock(), indexing_timeout_seconds=-1)
         client.openai_client.files.create = AsyncMock(return_value=MagicMock(id="file_1"))

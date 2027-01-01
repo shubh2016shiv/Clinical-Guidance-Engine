@@ -114,14 +114,31 @@ class OpenAIFileStore:
             # A semaphore is a counter of free slots: each upload takes one and gives
             # it back when done, so the others wait their turn.
             upload_slots = asyncio.Semaphore(MAX_CONCURRENT_UPLOADS)
-            uploaded_files = await asyncio.gather(
+            # return_exceptions lets every upload finish instead of stopping at the
+            # first failure. Without it the others would keep running unwatched, and
+            # the files they uploaded would stay in the account with nobody holding
+            # their IDs.
+            upload_outcomes = await asyncio.gather(
                 *(
                     self._upload_one_file(
                         file_path, citation_names.get(file_path, file_path.name), upload_slots
                     )
                     for file_path in file_paths
-                )
+                ),
+                return_exceptions=True,
             )
+            failures = [
+                outcome for outcome in upload_outcomes if isinstance(outcome, BaseException)
+            ]
+            uploaded_files = [
+                outcome for outcome in upload_outcomes if not isinstance(outcome, BaseException)
+            ]
+            if failures:
+                # These files reached OpenAI but were never put in a store, so
+                # nothing would ever find them again. Delete them, then report
+                # the first failure.
+                await self._delete_uploads(uploaded_files)
+                raise failures[0]
             logger.info("Uploaded %d files, indexing them", len(uploaded_files))
 
             # Step 2: add them to the store as one group (a "batch"), so one status
@@ -136,6 +153,20 @@ class OpenAIFileStore:
         return await self._call_openai(
             f"upload {len(file_paths)} files to vector store {vector_store_id}", upload_and_index
         )
+
+    async def _delete_uploads(self, uploaded_files: list[Any]) -> None:
+        """Delete uploads that never reached a store.
+
+        Called while another failure is already being reported, so a problem here
+        is logged rather than raised: it must not hide the original failure.
+        """
+        for uploaded_file in uploaded_files:
+            try:
+                await self.openai_client.files.delete(uploaded_file.id)
+            except Exception:
+                logger.warning(
+                    "Could not delete the unused upload %s", uploaded_file.id, exc_info=True
+                )
 
     async def _upload_one_file(
         self, file_path: Path, citation_name: str, upload_slots: asyncio.Semaphore
