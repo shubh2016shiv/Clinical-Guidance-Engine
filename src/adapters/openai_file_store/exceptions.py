@@ -35,9 +35,9 @@ class FileStoreTimeoutError(FileStoreError):
     """OpenAI took too long to index the uploaded files."""
 
 
-def map_error(exc: Exception, operation: str) -> FileStoreError:
+def convert_openai_error(exc: Exception, action_description: str) -> FileStoreError:
     """Build, without raising, the error matching ``exc``."""
-    message = f"Failed to {operation}: {exc}"
+    message = f"Failed to {action_description}: {exc}"
     if isinstance(exc, openai.AuthenticationError | openai.PermissionDeniedError):
         return FileStoreAuthenticationError(message)
     if isinstance(exc, openai.RateLimitError):

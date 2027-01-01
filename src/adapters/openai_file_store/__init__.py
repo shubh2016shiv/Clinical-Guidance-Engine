@@ -4,7 +4,6 @@ To reuse it, copy this folder into another project and install ``openai``.
 It imports nothing from the application around it. See README.md.
 """
 
-from .client import OpenAIFileStore
 from .exceptions import (
     FileStoreAuthenticationError,
     FileStoreConnectionError,
@@ -14,6 +13,7 @@ from .exceptions import (
     FileStoreRateLimitError,
     FileStoreTimeoutError,
 )
+from .file_store_client import OpenAIFileStore
 from .schema import UploadedFileInfo
 
 __all__ = [

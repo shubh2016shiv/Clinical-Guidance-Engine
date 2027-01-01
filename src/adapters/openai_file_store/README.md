@@ -5,21 +5,21 @@ Manage OpenAI's hosted vector stores, which let a model search your documents.
 ## Reuse in another project
 
 Copy the `openai_file_store` folder, install `openai`, and set `OPENAI_API_KEY`
-(or pass `api_key=`).
+(or pass `openai_api_key=`).
 
 ```python
 from pathlib import Path
 
 from openai_file_store import OpenAIFileStore
 
-files = OpenAIFileStore()
+file_store = OpenAIFileStore()
 try:
-    store = await files.create_store("guidelines")
-    await files.upload_files_and_wait(store.id, [Path("guideline.pdf")])
-    for record in await files.list_files(store.id):
-        print((await files.get_file_info(record.id)).filename, record.status)
+    vector_store = await file_store.create_vector_store("guidelines")
+    await file_store.upload_files_and_wait_for_indexing(vector_store.id, [Path("guideline.pdf")])
+    for store_file in await file_store.list_vector_store_files(vector_store.id):
+        print((await file_store.get_uploaded_file_info(store_file.id)).filename, store_file.status)
 finally:
-    await files.close()
+    await file_store.close()
 ```
 
 Indexing is given 600 seconds; change it with `indexing_timeout_seconds=`.
@@ -41,7 +41,7 @@ All inherit from `FileStoreError`.
 
 | File | Contents |
 | --- | --- |
-| [client.py](client.py) | `OpenAIFileStore` |
+| [file_store_client.py](file_store_client.py) | `OpenAIFileStore` |
 | [schema.py](schema.py) | `UploadedFileInfo` |
 | [exceptions.py](exceptions.py) | Error types |
 
