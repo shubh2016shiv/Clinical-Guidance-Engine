@@ -4,7 +4,7 @@ from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import Any
 
-from src.adapters.llm_provider import APIType, OpenAIProvider
+from src.adapters.openai_client_factory import create_openai_client
 from src.adapters.vector_store.openai_vector_store import OpenAIVectorStoreClient
 from src.config import PROJECT_ROOT, get_settings
 from src.prompts.clinical_guideline_system_prompt import CLINICAL_GUIDELINE_SYSTEM_PROMPT
@@ -39,10 +39,7 @@ class ClinicalGuidelineAgent:
         self.responses_api_provider = (
             responses_api_provider
             if responses_api_provider is not None
-            else OpenAIProvider(
-                api_type=APIType.RESPONSES,
-                model_name=model_name or application_settings.openai_model_name,
-            )
+            else create_openai_client(model_name)
         )
         self.openai_vector_store_client = (
             openai_vector_store_client

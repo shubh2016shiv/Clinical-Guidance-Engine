@@ -1,21 +1,32 @@
-"""Give the rest of the healthcare assistant one place to import model tools.
+"""A small, self-contained client for OpenAI's language and embedding models.
 
-This package hides the details of calling a language model from its callers.
-1. Define shared settings, results, and errors in the nearby modules.
-2. Expose the OpenAI implementation through this package.
-3. Keep Chat Completions results and Responses API SDK results available.
-
-Beginner note: this file is an "__init__.py". Python treats a folder
-containing one of these as a package, and whatever this file imports
-becomes available directly from the package's name, e.g.
-``from src.adapters.llm_provider import OpenAIProvider`` instead of the
-longer ``from src.adapters.llm_provider.openai.provider import OpenAIProvider``.
+To reuse it, copy this folder into another project and install ``openai`` and
+``pydantic``. It imports nothing from the application around it. See README.md.
 """
 
-# These imports make the shared types available from this package's main path.
-from .base import APIType, LLMConfig, LLMProvider, LLMResponse, StreamMode
-from .openai import OpenAIProvider
+from .embeddings import OpenAITextEmbeddingClient
+from .exceptions import (
+    LLMProviderAuthenticationError,
+    LLMProviderError,
+    LLMProviderExecutionError,
+    LLMProviderInitializationError,
+    LLMProviderRateLimitError,
+    LLMProviderStreamingError,
+)
+from .openai_client import OpenAIClient
+from .settings import LLMConfig, LLMResponse
+from .structured_output import ask_model_for_structured_json
 
-# __all__ lists the names meant for other modules to import from here.
-# It also controls what "from src.adapters.llm_provider import *" brings in.
-__all__ = ["APIType", "LLMConfig", "LLMProvider", "LLMResponse", "StreamMode", "OpenAIProvider"]
+__all__ = [
+    "LLMConfig",
+    "LLMProviderAuthenticationError",
+    "LLMProviderError",
+    "LLMProviderExecutionError",
+    "LLMProviderInitializationError",
+    "LLMProviderRateLimitError",
+    "LLMProviderStreamingError",
+    "LLMResponse",
+    "OpenAIClient",
+    "OpenAITextEmbeddingClient",
+    "ask_model_for_structured_json",
+]

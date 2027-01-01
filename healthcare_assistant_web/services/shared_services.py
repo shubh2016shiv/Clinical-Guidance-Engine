@@ -9,7 +9,8 @@ import asyncio
 from dataclasses import dataclass
 from typing import Literal
 
-from src.adapters.llm_provider import APIType, OpenAIProvider
+from src.adapters.llm_provider import OpenAIClient
+from src.adapters.openai_client_factory import create_openai_client
 from src.adapters.vector_store.milvus_vector_store import MilvusProvider
 from src.clinical_guideline_agent import ClinicalGuidelineAgent
 from src.drugs_agent import DrugAgent, DrugSearcher, verify_drug_collection_ready_for_search
@@ -25,7 +26,7 @@ class SharedServices:
     """What every tab needs: the drug agent, a chat model, and the guidelines store to use."""
 
     milvus_provider: MilvusProvider
-    chat_completions_provider: OpenAIProvider
+    chat_completions_provider: OpenAIClient
     drug_agent: DrugAgent
     guidelines_store_id: str
 
@@ -84,7 +85,7 @@ class SharedServicesManager:
             raise
 
         # Step 2: a chat model for the drug agent and the orchestrator.
-        chat_completions_provider = OpenAIProvider(api_type=APIType.CHAT_COMPLETION)
+        chat_completions_provider = create_openai_client()
 
         # Step 3: one empty guidelines store for this run. A throwaway agent
         # creates it, which also clears stores left behind by earlier runs.

@@ -2,7 +2,7 @@
 
 from typing import Any
 
-from src.adapters.llm_provider.structured_model_response import ask_model_for_structured_json
+from src.adapters.llm_provider.structured_output import ask_model_for_structured_json
 from src.prompts.orchestrator_system_prompts import QUESTION_TRIAGE_SYSTEM_PROMPT
 
 from .schema import QuestionTriage
